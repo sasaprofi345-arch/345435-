@@ -6,12 +6,14 @@
 
 ## 1. ReplicatedStorage
 
-Создайте здесь два `RemoteEvent` (ровно с такими именами):
+Создайте здесь `RemoteEvent` (ровно с такими именами):
 
 ```
 ReplicatedStorage
 ├── FlashlightHit     (RemoteEvent)   -- клиент -> сервер, сообщает о попадании луча
-└── JumpscareEvent    (RemoteEvent)   -- сервер -> клиент, запускает эффекты скримера
+├── JumpscareEvent    (RemoteEvent)   -- сервер -> клиент, запускает эффекты скримера
+├── MaskPickup        (RemoteEvent)   -- клиент -> сервер, "подобрать маску" (E)
+└── MaskToggle        (RemoteEvent)   -- клиент -> сервер, "надеть / снять маску" (Q)
 ```
 
 ## 2. Workspace
@@ -58,11 +60,32 @@ Workspace
 - Сделайте парты невидимыми (`Transparency = 1`), а `CanCollide = false`
   чтобы игрок не натыкался на них.
 
+### 2.3. Маска Фредди
+
+```
+Workspace
+└── Mask              (Model)
+    ├── <PrimaryPart> (Part)     -- любая часть, назначенная PrimaryPart
+    └── ... остальные части / меш маски
+```
+
+Требования:
+
+- У модели **обязательно** должен быть назначен `PrimaryPart` (через него
+  маска приваривается к голове). Если не назначите — скрипт сам возьмёт
+  первую `BasePart`, но лучше задать осознанно.
+- Части можно не сваривать вручную: при старте скрипт сам приваривает все
+  части к `PrimaryPart` (`WeldConstraint`), снимает столкновения
+  (`CanCollide = false`) и делает их невесомыми (`Massless = true`).
+- Поставьте маску в мире там, где её должен подобрать игрок. Туда же она
+  вернётся, если владелец выйдет из игры.
+
 ## 3. ServerScriptService
 
 ```
 ServerScriptService
-└── FreddyAI           (Script)   -- сюда положите содержимое FreddyAI.server.lua
+├── FreddyAI           (Script)   -- сюда положите содержимое FreddyAI.server.lua
+└── MaskHandler        (Script)   -- сюда положите содержимое MaskHandler.server.lua
 ```
 
 ## 4. StarterPlayer → StarterPlayerScripts
@@ -70,7 +93,8 @@ ServerScriptService
 ```
 StarterPlayer
 └── StarterPlayerScripts
-    └── Flashlight     (LocalScript) -- сюда положите содержимое Flashlight.client.lua
+    ├── Flashlight       (LocalScript) -- содержимое Flashlight.client.lua
+    └── MaskController   (LocalScript) -- содержимое MaskController.client.lua
 ```
 
 ## 5. Управление
@@ -79,6 +103,9 @@ StarterPlayer
 - Луч испускается из камеры, поэтому фонарь "светит туда, куда смотрит игрок".
 - При прямом наведении луча на любую часть модели `Freddy` сервер
   получает событие, играет скример и телепортирует врага.
+- Подойдя к модели `Mask`, игрок подбирает её клавишей **E**
+  (нужно быть ближе `PICKUP_RANGE` studs).
+- Клавишей **Q** игрок надевает и снимает подобранную маску.
 
 ## 6. Тонкая настройка (по желанию)
 
@@ -97,6 +124,16 @@ StarterPlayer
 | Интервал между телепортами | `math.random(6, 12)`        | разброс пауз между перемещениями    |
 | Шанс ambient-звука      | `if math.random() < 0.4`       | вероятность сыграть смех/падение    |
 | Макс. дистанция проверки | `if distance > 80`            | анти-чит на дальность фонаря        |
+
+В `MaskHandler.server.lua`:
+
+| Параметр        | Значение по умолчанию | Что делает                                                  |
+| --------------- | --------------------- | ---------------------------------------------------------- |
+| `PICKUP_RANGE`  | 12                    | макс. дистанция подбора маски в studs                      |
+| `MASK_OFFSET`   | `CFrame.new(0,0,-0.6)`| положение/поворот маски относительно головы (если села криво) |
+
+> Если надетая маска смотрит назад или съехала — подправьте `MASK_OFFSET`,
+> добавив поворот, например `CFrame.new(0, 0, -0.6) * CFrame.Angles(0, math.rad(180), 0)`.
 
 ## 7. Что происходит на практике
 
