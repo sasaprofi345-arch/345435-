@@ -22,11 +22,6 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace         = game:GetService("Workspace")
 local ServerStorage     = game:GetService("ServerStorage")
 
--- RemoteEvent: клиент -> сервер, "хочу подобрать маску"
-local maskPickup = ReplicatedStorage:WaitForChild("MaskPickup")
--- RemoteEvent: клиент -> сервер, "надеть / снять маску"
-local maskToggle = ReplicatedStorage:WaitForChild("MaskToggle")
-
 -- Сама модель маски в Workspace
 local maskModel = Workspace:WaitForChild("Mask")
 
@@ -59,12 +54,15 @@ function Mask.new(model)
     self.IsWorn   = false        -- надета ли прямо сейчас
     self.HeadWeld = nil          -- Weld маски к голове
     self.CharConn = nil          -- связь CharacterRemoving владельца
+    self.Parts    = {}           -- все BasePart модели
     self:_prepare()
     return self
 end
 
 -- Делаем модель единым жёстким телом: все части приварены к PrimaryPart,
--- ничего не сталкивается с игроком и не весит (Massless).
+-- ничего не сталкивается с игроком и не весит (Massless). Пока маска лежит
+-- в мире / инвентаре — ВСЕ части заякорены, поэтому физика никогда не
+-- раскидывает их по сцене (главная причина "вижу части, а не модель").
 function Mask:_prepare()
     assert(self.Primary, "Модель Mask должна содержать BasePart (PrimaryPart).")
     if not self.Model.PrimaryPart then
@@ -77,8 +75,8 @@ function Mask:_prepare()
         if part:IsA("BasePart") then
             part.CanCollide = false
             part.Massless   = true
+            table.insert(self.Parts, part)
             if part ~= self.Primary then
-                part.Anchored = false
                 local weld = Instance.new("WeldConstraint")
                 weld.Part0  = self.Primary
                 weld.Part1  = part
@@ -86,8 +84,15 @@ function Mask:_prepare()
             end
         end
     end
-    -- Пока маска лежит / в инвентаре — PrimaryPart закреплён.
-    self.Primary.Anchored = true
+
+    self:_setAnchored(true)
+end
+
+-- Заякорить / расякорить всю модель целиком.
+function Mask:_setAnchored(state)
+    for _, part in ipairs(self.Parts) do
+        part.Anchored = state
+    end
 end
 
 -- Подбор маски игроком. Дистанция уже проверена в обработчике.
@@ -101,8 +106,8 @@ end
 -- Прячем маску в серверное хранилище (инвентарь игрока).
 function Mask:_stash()
     self:_removeWeld()
-    self.Primary.Anchored = true
-    self.Model.Parent     = maskHolder
+    self:_setAnchored(true)
+    self.Model.Parent = maskHolder
 end
 
 function Mask:_removeWeld()
@@ -127,8 +132,8 @@ function Mask:Equip()
     local head      = character and character:FindFirstChild("Head")
     if not head then return end
 
-    self.Model.Parent     = character
-    self.Primary.Anchored = false
+    self.Model.Parent = character
+    self:_setAnchored(false)
 
     -- Weld с C0 жёстко фиксирует маску у головы со смещением MASK_OFFSET.
     local weld  = Instance.new("Weld")
@@ -170,15 +175,22 @@ function Mask:Release()
     end
     self.Owner = nil
     self:_removeWeld()
-    self.Primary.Anchored = true
-    self.Model.Parent     = Workspace
+    self:_setAnchored(true)
+    self.Model.Parent = Workspace
     self.Model:PivotTo(self.OriginalCFrame)
 end
 
 ----------------------------------------------------------------------
 -- Точка входа
 ----------------------------------------------------------------------
+-- Сначала собираем и закрепляем маску — это не зависит от RemoteEvent'ов,
+-- поэтому модель не разлетится, даже если события ещё не настроены.
 local mask = Mask.new(maskModel)
+
+-- RemoteEvent: клиент -> сервер, "хочу подобрать маску"
+local maskPickup = ReplicatedStorage:WaitForChild("MaskPickup")
+-- RemoteEvent: клиент -> сервер, "надеть / снять маску"
+local maskToggle = ReplicatedStorage:WaitForChild("MaskToggle")
 
 maskPickup.OnServerEvent:Connect(function(player)
     if mask.Owner then return end
